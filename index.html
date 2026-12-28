@@ -105,8 +105,47 @@ async function radioSearch(videoId) {
     throw new Error("Invalid Radio response");
   }
 
-  return data.recommendations
-    .filter(s => /^[A-Za-z0-9_-]{11}$/.test(s.videoId) && s.title)
+    const songs = data.recommendations.filter(s =>
+    /^[A-Za-z0-9_-]{11}$/.test(s.videoId) &&
+    s.title &&
+    !/\b(compilation|mashup|medley|nonstop|non-stop|playlist|jukebox|song mix|best songs|top songs)\b/i.test(s.title)
+  );
+
+  if (!songs.length) return [];
+
+  const params = new URLSearchParams({
+    part: "contentDetails,status",
+    id: songs.map(s => s.videoId).join(","),
+    key: searchKey
+  });
+
+  const check = await fetch(
+    "https://www.googleapis.com/youtube/v3/videos?" + params
+  );
+
+  if (!check.ok) throw new Error("Video check failed");
+
+  const videos = await check.json();
+
+  const allowed = new Set(
+    (videos.items || []).filter(v => {
+      const m = v.contentDetails.duration.match(
+        /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/
+      );
+
+      if (!m) return false;
+
+      const seconds =
+        Number(m[1] || 0) * 3600 +
+        Number(m[2] || 0) * 60 +
+        Number(m[3] || 0);
+
+      return seconds > 0 && seconds <= 600 &&
+        v.status.embeddable;
+    }).map(v => v.id)
+  );
+
+  return songs.filter(s => allowed.has(s.videoId))
     .map(s => ({
       id: { videoId: s.videoId },
       snippet: {
@@ -234,7 +273,48 @@ else if (mood && candidateMood)
 if (!radioCandidates.length) {
   candidates.sort((a, b) => score(b) - score(a));
 }
+if (!radioCandidates.length && candidates.length) {
+  candidates = candidates.filter(x =>
+    !/\b(compilation|mashup|medley|nonstop|non-stop|playlist|jukebox|mix|best songs|top songs|trending songs)\b/i.test(x.snippet.title)
+  );
 
+  if (candidates.length) {
+    const params = new URLSearchParams({
+      part: "contentDetails,status",
+      id: candidates.map(x => x.id.videoId).join(","),
+      key: searchKey
+    });
+
+    const response = await fetch(
+      "https://www.googleapis.com/youtube/v3/videos?" + params
+    );
+
+    if (!response.ok) throw new Error("Video check failed");
+
+    const data = await response.json();
+
+    const allowed = new Set(
+      (data.items || []).filter(v => {
+        const m = v.contentDetails.duration.match(
+          /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/
+        );
+        if (!m) return false;
+
+        const seconds =
+          Number(m[1] || 0) * 3600 +
+          Number(m[2] || 0) * 60 +
+          Number(m[3] || 0);
+
+        return seconds > 0 && seconds <= 600 &&
+          v.status.embeddable;
+      }).map(v => v.id)
+    );
+
+    candidates = candidates.filter(x =>
+      allowed.has(x.id.videoId)
+    );
+  }
+}
 const next = candidates[0];
 
   if(room!==activeRoom||!host)return;
@@ -255,7 +335,15 @@ const next = candidates[0];
   ].filter(Boolean))].slice(-50)
 };
   });
-  if(room===activeRoom)autoStatus(result.committed?(next?'Autoplay: '+next.snippet.title:'No new matching songs found.'): 'Playback changed; autoplay skipped.');
+  if (room === activeRoom) {
+  autoStatus(result.committed
+    ? (next
+      ? 'Autoplay [' +
+        (radioCandidates.length ? 'Song Radio' : 'YouTube Fallback') +
+        ']: ' + next.snippet.title
+      : 'No new matching songs found.')
+    : 'Playback changed; autoplay skipped.');
+}
  }catch(e){
   if(room===activeRoom){autoStatus('Autoplay stopped: '+e.message);try{await runTransaction(playback,current=>unchanged(current)?{...current,playing:false,position:duration,updatedAt:serverTimestamp()}:undefined)}catch{}}
  }finally{advancing=false}
