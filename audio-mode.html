@@ -3,13 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TuneTogether - Audio Mode</title>
-
+<title>TuneTogether Audio Mode</title>
 <style>
 body {
   background: #101018;
   color: white;
-  font-family: system-ui, sans-serif;
+  font: 16px system-ui;
   max-width: 720px;
   margin: auto;
   padding: 24px;
@@ -17,72 +16,296 @@ body {
 h1 { color: #a6f4c5; }
 section {
   background: #191923;
-  padding: 20px;
+  padding: 18px;
   border-radius: 20px;
+  margin: 15px 0;
+}
+button, input {
+  font: inherit;
+  padding: 12px;
+  border: 0;
+  border-radius: 12px;
+  margin: 5px;
+}
+button {
+  background: #a6f4c5;
+  cursor: pointer;
+}
+button:disabled { opacity: .5; }
+input {
+  width: 85%;
+  background: #252535;
+  color: white;
 }
 audio { width: 100%; }
 a { color: #a6f4c5; }
 </style>
 </head>
-
 <body>
 
 <h1>♫ TuneTogether</h1>
 <p>Different places. Same music.</p>
 
 <section>
-  <h2>Background Audio Mode</h2>
+  <h2>Audio Room</h2>
+  <button id="create" disabled>Create Room</button>
+  <input id="code" placeholder="Private room code">
+  <button id="join" disabled>Join Room</button>
+  <button id="share" disabled>Copy Invite</button>
+  <p id="status">Connecting to Firebase...</p>
+</section>
+
+<section>
+  <h2>Background Audio Player</h2>
   <p>SoundHelix - Demo Track</p>
 
-  <audio id="audio" controls preload="metadata" loop>
+  <audio id="audio" preload="metadata" loop>
     <source
       src="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3"
       type="audio/mpeg">
   </audio>
 
-  <p id="status">Ready to play</p>
+  <button id="play" disabled>Play Together</button>
+  <button id="pause" disabled>Pause Together</button>
+  <button id="sync" disabled>Sync Playback</button>
+  <p id="playerStatus">Ready</p>
 </section>
 
-<p><a href="./index.html">Back to YouTube Mode</a></p>
+<a href="./index.html">Back to YouTube Mode</a>
 
-<script>
-const audio = document.getElementById("audio");
-const status = document.getElementById("status");
+<script type="module">
+
+import { initializeApp } from
+"https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
+
+import { getAuth, signInAnonymously } from
+"https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
+
+import {
+  getDatabase, ref, set, get,
+  onValue, serverTimestamp
+} from
+"https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js";
+
+// Paste your existing Firebase initializeApp line here.
+const app = initializeApp({
+  apiKey: "YOUR_EXISTING_FIREBASE_API_KEY",
+  authDomain: "tune-together-30654.firebaseapp.com",
+  projectId: "tune-together-30654",
+  databaseURL: "https://tune-together-30654-default-rtdb.asia-southeast1.firebasedatabase.app/",
+  appId: "1:1086974022772:web:ac8a27ac183da4e0d4ed21"
+});
+
+const db = getDatabase(app);
+const auth = getAuth(app);
+const $ = id => document.getElementById(id);
+const audio = $("audio");
+
+let uid, room, state, unsubscribe;
+let offset = 0;
+
+const status = text => {
+  $("status").textContent = text;
+};
+
+const run = fn => async () => {
+  try {
+    await fn();
+  } catch (error) {
+    status(error.message);
+  }
+};
+
+onValue(ref(db, ".info/serverTimeOffset"), snap => {
+  offset = snap.val() || 0;
+});
+
+async function apply() {
+  if (!state) return;
+
+  let target = state.position || 0;
+
+  if (state.playing) {
+    target += Math.max(
+      0, Date.now() + offset - state.updatedAt
+    ) / 1000;
+  }
+
+  if (Number.isFinite(audio.duration) &&
+      audio.duration > 0) {
+
+    target %= audio.duration;
+
+    if (Math.abs(audio.currentTime - target) > 1.5) {
+      audio.currentTime = target;
+    }
+  }
+
+  if (state.playing) {
+    try {
+      await audio.play();
+    } catch {
+      $("playerStatus").textContent =
+        "Tap Sync Playback to enable audio.";
+    }
+  } else {
+    audio.pause();
+  }
+}
+
+audio.addEventListener("loadedmetadata", apply);
+
+function enter(id) {
+  if (unsubscribe) unsubscribe();
+
+  audio.pause();
+  state = null;
+  room = id;
+  $("code").value = id;
+
+  for (const id of ["play", "pause", "sync", "share"]) {
+    $(id).disabled = false;
+  }
+
+  status("Audio Room connected!");
+
+  unsubscribe = onValue(
+    ref(db, "audioRooms/" + room + "/playback"),
+    snap => {
+      state = snap.val();
+      apply();
+    },
+    error => status(error.message)
+  );
+}
+
+$("create").onclick = run(async () => {
+
+  const id = Array.from(
+    crypto.getRandomValues(new Uint8Array(16)),
+    x => x.toString(16).padStart(2, "0")
+  ).join("");
+
+  await set(
+    ref(db, "audioRooms/" + id + "/host"),
+    uid
+  );
+
+  await set(
+    ref(db, "audioRooms/" + id + "/playback"),
+    {
+      playing: false,
+      position: 0,
+      updatedAt: serverTimestamp()
+    }
+  );
+
+  enter(id);
+});
+
+$("join").onclick = run(async () => {
+
+  const id = $("code").value.trim().toLowerCase();
+
+  if (!/^[a-f0-9]{32}$/.test(id)) {
+    throw Error("Invalid room code");
+  }
+
+  try {
+    await get(ref(db, "audioRooms/" + id));
+  } catch {
+    await set(
+      ref(db, "audioRooms/" + id + "/guest"),
+      uid
+    );
+  }
+
+  enter(id);
+});
+
+$("share").onclick = run(async () => {
+  const url = new URL(location.href);
+  url.hash = room;
+
+  await navigator.clipboard.writeText(url.href);
+  status("Private invite copied!");
+});
+
+async function publish(playing) {
+  if (!room) return;
+
+  await set(
+    ref(db, "audioRooms/" + room + "/playback"),
+    {
+      playing,
+      position: audio.currentTime || 0,
+      updatedAt: serverTimestamp()
+    }
+  );
+}
+
+$("play").onclick = run(async () => {
+  await audio.play();
+  await publish(true);
+});
+
+$("pause").onclick = run(async () => {
+  audio.pause();
+  await publish(false);
+});
+
+$("sync").onclick = run(async () => {
+  if (state?.playing) await audio.play();
+  await apply();
+});
 
 if ("mediaSession" in navigator) {
+
   navigator.mediaSession.metadata = new MediaMetadata({
     title: "SoundHelix Demo Track",
     artist: "SoundHelix",
-    album: "TuneTogether Audio Mode"
+    album: "TuneTogether"
   });
 
   navigator.mediaSession.setActionHandler(
-    "play", () => audio.play()
+    "play", $("play").onclick
   );
 
   navigator.mediaSession.setActionHandler(
-    "pause", () => audio.pause()
+    "pause", $("pause").onclick
   );
 }
 
 audio.addEventListener("play", () => {
-  status.textContent = "Playing";
+  $("playerStatus").textContent = "Playing";
+
   if ("mediaSession" in navigator) {
     navigator.mediaSession.playbackState = "playing";
   }
 });
 
 audio.addEventListener("pause", () => {
-  status.textContent = "Paused";
+  $("playerStatus").textContent = "Paused";
+
   if ("mediaSession" in navigator) {
     navigator.mediaSession.playbackState = "paused";
   }
 });
 
-audio.addEventListener("error", () => {
-  status.textContent = "Audio loading failed";
-});
-</script>
+$("code").value = location.hash.slice(1);
 
+try {
+  uid = (await signInAnonymously(auth)).user.uid;
+
+  $("create").disabled = false;
+  $("join").disabled = false;
+
+  status("Create or join an Audio Room.");
+
+} catch (error) {
+  status("Firebase connection failed: " + error.message);
+}
+
+</script>
 </body>
 </html>
