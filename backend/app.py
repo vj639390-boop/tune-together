@@ -1,7 +1,7 @@
 from flask import Flask, jsonify, request
 from ytmusicapi import YTMusic
 import re
-
+app = Flask(__name__)
 @app.after_request
 def add_cors_headers(response):
     response.headers["Access-Control-Allow-Origin"] = "https://vj639390-boop.github.io"
