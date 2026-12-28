@@ -1,4 +1,4 @@
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
 
 app = Flask(__name__)
 
@@ -9,5 +9,15 @@ def home():
         "service": "TuneTogether"
     })
 
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=8000)
+@app.route("/recommend")
+def recommend():
+    video_id = request.args.get("videoId", "")
+
+    if not video_id:
+        return jsonify({"error": "videoId required"}), 400
+
+    return jsonify({
+        "videoId": video_id,
+        "recommendations": [],
+        "status": "ready"
+    })
