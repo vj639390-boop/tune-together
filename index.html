@@ -100,8 +100,7 @@ const language = /punjabi|ਪੰਜਾਬੀ/i.test(title)
   : /hindi|bollywood|[\u0900-\u097F]/i.test(title)
   ? 'Hindi' : '';
 
-const query = `${cleanTitle} ${language} ${mood} songs`;
-
+const query = `${language || 'Hindi'} ${mood || 'romantic'} popular songs official music`;
 const songName = s => (s || '')
   .toLowerCase()
   .split(/[|:–—-]/)[0]
@@ -124,9 +123,9 @@ let items = await search(query);
 let candidates = items.filter(eligible);
 
 if (candidates.length < 3) {
-  const extra = await search(
-    `${language} ${mood} ${cleanTitle.split('|')[0]} music songs`
-  );
+const extra = await search(
+  `${language || 'Hindi'} ${mood || 'romantic'} hit songs official audio`
+);
   candidates = [...candidates, ...extra.filter(eligible)];
 }
 
