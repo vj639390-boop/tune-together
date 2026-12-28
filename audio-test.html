@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1">
+  <title>TuneTogether Audio Test</title>
+
+  <style>
+    body {
+      background: #101018;
+      color: white;
+      font-family: system-ui;
+      text-align: center;
+      padding: 30px;
+    }
+
+    h1 {
+      color: #a6f4c5;
+    }
+
+    audio {
+      width: 100%;
+      max-width: 400px;
+      margin-top: 25px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <h1>♫ TuneTogether</h1>
+  <h2>Background Audio Test</h2>
+
+  <audio id="audio" controls loop preload="metadata">
+    <source
+      src="https://www.w3schools.com/html/horse.ogg"
+      type="audio/ogg">
+    <source
+      src="https://www.w3schools.com/html/horse.mp3"
+      type="audio/mpeg">
+  </audio>
+
+  <p>Play audio and lock your screen.</p>
+
+  <script>
+    const audio = document.getElementById("audio");
+
+    if ("mediaSession" in navigator) {
+      navigator.mediaSession.metadata =
+        new MediaMetadata({
+          title: "Background Audio Test",
+          artist: "TuneTogether",
+          album: "Audio Mode"
+        });
+
+      navigator.mediaSession.setActionHandler(
+        "play", () => audio.play()
+      );
+
+      navigator.mediaSession.setActionHandler(
+        "pause", () => audio.pause()
+      );
+
+      audio.addEventListener("play", () => {
+        navigator.mediaSession.playbackState = "playing";
+      });
+
+      audio.addEventListener("pause", () => {
+        navigator.mediaSession.playbackState = "paused";
+      });
+    }
+  </script>
+
+</body>
+</html>
