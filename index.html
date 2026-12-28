@@ -28,7 +28,34 @@ $('create').onclick=run(async()=>{const id=Array.from(crypto.getRandomValues(new
 $('join').onclick=run(async()=>{const id=$('code').value.trim().toLowerCase();if(!/^[a-f0-9]{32}$/.test(id))throw Error('Invalid room code');try{await get(ref(db,'rooms/'+id))}catch{await set(ref(db,'rooms/'+id+'/guest'),uid)}let isHost=false;try{isHost=(await get(ref(db,'rooms/'+id+'/host'))).val()===uid}catch{}enter(id,isHost)});
 $('share').onclick=run(async()=>{const u=new URL(location.href);u.hash=room;await navigator.clipboard.writeText(u.href);status('Private invite copied.')});
 function historyFor(id){return [...new Set([...(Array.isArray(state?.history)?state.history:[]),state?.videoId,id].filter(Boolean))].slice(-50)}
-async function publish(videoId,playing,position,meta={}){await set(ref(db,'rooms/'+room+'/playback'),{videoId,playing,position,updatedAt:serverTimestamp(),title:meta.title??(state?.videoId===videoId?state.title||'':''),artist:meta.artist??(state?.videoId===videoId?state.artist||'':''),history:historyFor(videoId)})}
+async function publish(videoId,playing,position,meta={}){
+  const songName = s => (s || '')
+    .toLowerCase()
+    .split(/[|–—]/)[0]
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, '')
+    .replace(/\b(official|video|audio|lyrics|lyrical|remix|lofi|hd|4k)\b/gi, '')
+    .trim();
+
+  const title = meta.title ??
+    (state?.videoId === videoId ? state.title || '' : '');
+
+  const songHistory = [...new Set([
+    ...(Array.isArray(state?.songHistory) ? state.songHistory : []),
+    songName(state?.title),
+    songName(title)
+  ].filter(Boolean))].slice(-50);
+
+  await set(ref(db,'rooms/'+room+'/playback'),{
+    videoId,
+    playing,
+    position,
+    updatedAt:serverTimestamp(),
+    title,
+    artist:meta.artist??(state?.videoId===videoId?state.artist||'':''),
+    history:historyFor(videoId),
+    songHistory
+  });
+}
 $('load').onclick=run(async()=>{let id=$('song').value.trim();try{const u=new URL(id);id=u.hostname==='youtu.be'?u.pathname.slice(1):u.searchParams.get('v')||u.pathname.split('/').pop()}catch{}if(!/^[\\w-]{11}$/.test(id))throw Error('Invalid YouTube link');await publish(id,true,0)});
 $('play').onclick=run(async()=>{if(state?.videoId)await publish(state.videoId,true,player.getCurrentTime()||0)});
 $('pause').onclick=run(async()=>{if(state?.videoId)await publish(state.videoId,false,player.getCurrentTime()||0)});
@@ -75,9 +102,22 @@ const language = /punjabi|ਪੰਜਾਬੀ/i.test(title)
 
 const query = `${cleanTitle} ${language} ${mood} songs`;
 
+const songName = s => (s || '')
+  .toLowerCase()
+  .split(/[|–—]/)[0]
+  .replace(/\([^)]*\)|\[[^\]]*\]/g, '')
+  .replace(/\b(official|video|audio|lyrics|lyrical|remix|lofi|hd|4k)\b/gi, '')
+  .trim();
+
+const playedSongs = new Set([
+  ...(Array.isArray(old.songHistory) ? old.songHistory : []),
+  songName(title)
+]);
+
 const eligible = x =>
   x.id?.videoId &&
   !seen.has(x.id.videoId) &&
+  !playedSongs.has(songName(x.snippet.title)) &&
   !blocked.includes(normalize(x.snippet.channelTitle));
 
 let items = await search(query);
@@ -123,7 +163,19 @@ const next = candidates[0];
   const result=await runTransaction(playback,current=>{
    if(!unchanged(current))return;
    if(!next)return {...current,playing:false,position:duration,updatedAt:serverTimestamp()};
-   return {videoId:next.id.videoId,playing:true,position:0,updatedAt:serverTimestamp(),title:next.snippet.title,artist:next.snippet.channelTitle,history:[...seen,next.id.videoId].slice(-50)};
+   return {
+  videoId: next.id.videoId,
+  playing: true,
+  position: 0,
+  updatedAt: serverTimestamp(),
+  title: next.snippet.title,
+  artist: next.snippet.channelTitle,
+  history: [...seen, next.id.videoId].slice(-50),
+  songHistory: [...new Set([
+    ...playedSongs,
+    songName(next.snippet.title)
+  ].filter(Boolean))].slice(-50)
+};
   });
   if(room===activeRoom)autoStatus(result.committed?(next?'Autoplay: '+next.snippet.title:'No new matching songs found.'): 'Playback changed; autoplay skipped.');
  }catch(e){
