@@ -87,11 +87,16 @@ const cleanTitle = title
   .replace(/\s+/g, ' ').trim();
 
 const moodRules = [
-  [/sad|heartbreak|judai|breakup|दर्द/i, 'sad'],
-  [/love|romantic|ishq|pyaar|mohabbat|प्यार/i, 'romantic'],
-  [/party|dance|remix|dj/i, 'dance'],
-  [/lofi|chill|acoustic/i, 'chill']
+  [/sad|heartbreak|judai|breakup|bewafa|dard|दर्द|जुदाई/i, 'sad'],
+  [/love|romantic|soulmate|ishq|pyaar|pyar|mohabbat|प्यार|इश्क/i, 'romantic'],
+  [/party|dance|dj|energetic|bhangra/i, 'dance'],
+  [/lofi|chill|acoustic|relaxing|slowed/i, 'chill']
 ];
+
+const detectMood = text =>
+  moodRules.find(([r]) => r.test(text))?.[1] || '';
+
+const mood = detectMood(title);
 
 const mood = moodRules.find(([r]) =>
   r.test(title))?.[1] || '';
@@ -142,8 +147,13 @@ function score(x) {
 
   let points = 0;
 
-  if (mood && text.toLowerCase().includes(mood))
-    points += 30;
+  const candidateMood = detectMood(x.snippet.title)
+  || detectMood(x.snippet.description || '');
+
+if (mood && candidateMood === mood)
+  points += 100;
+else if (mood && candidateMood)
+  points -= 80;
 
   if (language && text.toLowerCase().includes(language.toLowerCase()))
     points += 25;
