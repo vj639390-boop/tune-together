@@ -42,14 +42,25 @@ async function advance(){
  try{
   autoStatus('Finding a similar song…');
   const artist=old.artist||info.author||'',title=old.title||info.title||'';
- const query=title ? title+' similar songs' : artist+' music';
-const items=await search(query);
-const seen=new Set([...(Array.isArray(old.history)?old.history:[]),old.videoId]);
-const candidates=items.filter(x=>x.id?.videoId&&!seen.has(x.id.videoId));
-const channel=(info.author||artist).trim().toLowerCase();
-const next=candidates.find(x=>
-  (x.snippet.channelTitle||'').trim().toLowerCase()!==channel
-)||candidates[0];
+const query = title + ' similar music songs';
+const seen = new Set([
+  ...(Array.isArray(old.history) ? old.history : []),
+  old.videoId
+]);
+const normalize = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const blocked = [normalize(artist), normalize(info.author)].filter(Boolean);
+const eligible = x =>
+  x.id?.videoId &&
+  !seen.has(x.id.videoId) &&
+  !blocked.includes(normalize(x.snippet.channelTitle));
+
+let items = await search(query);
+let next = items.find(eligible);
+
+if (!next) {
+  items = await search('Hindi romantic Bollywood songs');
+  next = items.find(eligible);
+}
 
   if(room!==activeRoom||!host)return;
   const result=await runTransaction(playback,current=>{
