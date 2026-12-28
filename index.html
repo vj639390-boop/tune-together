@@ -42,25 +42,82 @@ async function advance(){
  try{
   autoStatus('Finding a similar song…');
   const artist=old.artist||info.author||'',title=old.title||info.title||'';
-const query = title + ' similar music songs';
 const seen = new Set([
   ...(Array.isArray(old.history) ? old.history : []),
   old.videoId
 ]);
-const normalize = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-const blocked = [normalize(artist), normalize(info.author)].filter(Boolean);
+
+const normalize = s => (s || '')
+  .toLowerCase()
+  .replace(/[^\p{L}\p{N}]/gu, '');
+
+const blocked = [artist, info.author]
+  .map(normalize).filter(Boolean);
+
+const cleanTitle = title
+  .replace(/\b(official|video|audio|lyrics|hd|4k)\b/gi, '')
+  .replace(/\s+/g, ' ').trim();
+
+const moodRules = [
+  [/sad|heartbreak|judai|breakup|दर्द/i, 'sad'],
+  [/love|romantic|ishq|pyaar|mohabbat|प्यार/i, 'romantic'],
+  [/party|dance|remix|dj/i, 'dance'],
+  [/lofi|chill|acoustic/i, 'chill']
+];
+
+const mood = moodRules.find(([r]) =>
+  r.test(title))?.[1] || '';
+
+const language = /punjabi|ਪੰਜਾਬੀ/i.test(title)
+  ? 'Punjabi'
+  : /hindi|bollywood|[\u0900-\u097F]/i.test(title)
+  ? 'Hindi' : '';
+
+const query = `${cleanTitle} ${language} ${mood} songs`;
+
 const eligible = x =>
   x.id?.videoId &&
   !seen.has(x.id.videoId) &&
   !blocked.includes(normalize(x.snippet.channelTitle));
 
 let items = await search(query);
-let next = items.find(eligible);
+let candidates = items.filter(eligible);
 
-if (!next) {
-  items = await search('Hindi romantic Bollywood songs');
-  next = items.find(eligible);
+if (candidates.length < 3) {
+  const extra = await search(
+    `${language} ${mood} ${cleanTitle.split('|')[0]} music songs`
+  );
+  candidates = [...candidates, ...extra.filter(eligible)];
 }
+
+candidates = [...new Map(
+  candidates.map(x => [x.id.videoId, x])
+).values()];
+
+function score(x) {
+  const text = x.snippet.title + ' ' +
+    (x.snippet.description || '');
+
+  let points = 0;
+
+  if (mood && text.toLowerCase().includes(mood))
+    points += 30;
+
+  if (language && text.toLowerCase().includes(language.toLowerCase()))
+    points += 25;
+
+  if (/official|music video|audio/i.test(text))
+    points += 10;
+
+  if (/reaction|tutorial|karaoke|shorts|cover/i.test(x.snippet.title))
+    points -= 50;
+
+  return points;
+}
+
+candidates.sort((a, b) => score(b) - score(a));
+
+const next = candidates[0];
 
   if(room!==activeRoom||!host)return;
   const result=await runTransaction(playback,current=>{
