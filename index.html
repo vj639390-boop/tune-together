@@ -98,9 +98,6 @@ const detectMood = text =>
 
 const mood = detectMood(title);
 
-const mood = moodRules.find(([r]) =>
-  r.test(title))?.[1] || '';
-
 const language = /punjabi|ਪੰਜਾਬੀ/i.test(title)
   ? 'Punjabi'
   : /hindi|bollywood|[\u0900-\u097F]/i.test(title)
