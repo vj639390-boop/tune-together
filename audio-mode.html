@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TuneTogether - Audio Mode</title>
+
+<style>
+body {
+  background: #101018;
+  color: white;
+  font-family: system-ui, sans-serif;
+  max-width: 720px;
+  margin: auto;
+  padding: 24px;
+}
+h1 { color: #a6f4c5; }
+section {
+  background: #191923;
+  padding: 20px;
+  border-radius: 20px;
+}
+audio { width: 100%; }
+a { color: #a6f4c5; }
+</style>
+</head>
+
+<body>
+
+<h1>♫ TuneTogether</h1>
+<p>Different places. Same music.</p>
+
+<section>
+  <h2>Background Audio Mode</h2>
+  <p>SoundHelix - Demo Track</p>
+
+  <audio id="audio" controls preload="metadata" loop>
+    <source
+      src="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3"
+      type="audio/mpeg">
+  </audio>
+
+  <p id="status">Ready to play</p>
+</section>
+
+<p><a href="./index.html">Back to YouTube Mode</a></p>
+
+<script>
+const audio = document.getElementById("audio");
+const status = document.getElementById("status");
+
+if ("mediaSession" in navigator) {
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: "SoundHelix Demo Track",
+    artist: "SoundHelix",
+    album: "TuneTogether Audio Mode"
+  });
+
+  navigator.mediaSession.setActionHandler(
+    "play", () => audio.play()
+  );
+
+  navigator.mediaSession.setActionHandler(
+    "pause", () => audio.pause()
+  );
+}
+
+audio.addEventListener("play", () => {
+  status.textContent = "Playing";
+  if ("mediaSession" in navigator) {
+    navigator.mediaSession.playbackState = "playing";
+  }
+});
+
+audio.addEventListener("pause", () => {
+  status.textContent = "Paused";
+  if ("mediaSession" in navigator) {
+    navigator.mediaSession.playbackState = "paused";
+  }
+});
+
+audio.addEventListener("error", () => {
+  status.textContent = "Audio loading failed";
+});
+</script>
+
+</body>
+</html>
