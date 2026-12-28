@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TuneTogether Audio Mode</title>
+<title>TuneTogether - Audio Mode</title>
 <style>
 body {
   background: #101018;
@@ -68,6 +68,7 @@ a { color: #a6f4c5; }
   <button id="play" disabled>Play Together</button>
   <button id="pause" disabled>Pause Together</button>
   <button id="sync" disabled>Sync Playback</button>
+
   <p id="playerStatus">Ready</p>
 </section>
 
@@ -87,9 +88,8 @@ import {
 } from
 "https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js";
 
-// Paste your existing Firebase initializeApp line here.
 const app = initializeApp({
-  apiKey: "YOUR_EXISTING_FIREBASE_API_KEY",
+  apiKey: "AIzaSyDCkhArFxBU9JHbGkDz11f9w0NI7S1lCtI",
   authDomain: "tune-together-30654.firebaseapp.com",
   projectId: "tune-together-30654",
   databaseURL: "https://tune-together-30654-default-rtdb.asia-southeast1.firebasedatabase.app/",
@@ -123,7 +123,7 @@ onValue(ref(db, ".info/serverTimeOffset"), snap => {
 async function apply() {
   if (!state) return;
 
-  let target = state.position || 0;
+  let target = Number(state.position) || 0;
 
   if (state.playing) {
     target += Math.max(
@@ -134,7 +134,7 @@ async function apply() {
   if (Number.isFinite(audio.duration) &&
       audio.duration > 0) {
 
-    target %= audio.duration;
+    target = Math.max(0, target) % audio.duration;
 
     if (Math.abs(audio.currentTime - target) > 1.5) {
       audio.currentTime = target;
@@ -163,8 +163,8 @@ function enter(id) {
   room = id;
   $("code").value = id;
 
-  for (const id of ["play", "pause", "sync", "share"]) {
-    $(id).disabled = false;
+  for (const name of ["play", "pause", "sync", "share"]) {
+    $(name).disabled = false;
   }
 
   status("Audio Room connected!");
@@ -212,7 +212,14 @@ $("join").onclick = run(async () => {
   }
 
   try {
-    await get(ref(db, "audioRooms/" + id));
+    const snapshot = await get(
+      ref(db, "audioRooms/" + id)
+    );
+
+    if (!snapshot.exists()) {
+      throw Error("Room not found");
+    }
+
   } catch {
     await set(
       ref(db, "audioRooms/" + id + "/guest"),
@@ -224,6 +231,7 @@ $("join").onclick = run(async () => {
 });
 
 $("share").onclick = run(async () => {
+
   const url = new URL(location.href);
   url.hash = room;
 
@@ -245,11 +253,13 @@ async function publish(playing) {
 }
 
 $("play").onclick = run(async () => {
+  if (!room) return;
   await audio.play();
   await publish(true);
 });
 
 $("pause").onclick = run(async () => {
+  if (!room) return;
   audio.pause();
   await publish(false);
 });
@@ -277,6 +287,7 @@ if ("mediaSession" in navigator) {
 }
 
 audio.addEventListener("play", () => {
+
   $("playerStatus").textContent = "Playing";
 
   if ("mediaSession" in navigator) {
@@ -285,6 +296,7 @@ audio.addEventListener("play", () => {
 });
 
 audio.addEventListener("pause", () => {
+
   $("playerStatus").textContent = "Paused";
 
   if ("mediaSession" in navigator) {
@@ -292,9 +304,14 @@ audio.addEventListener("pause", () => {
   }
 });
 
+audio.addEventListener("error", () => {
+  $("playerStatus").textContent = "Audio loading failed";
+});
+
 $("code").value = location.hash.slice(1);
 
 try {
+
   uid = (await signInAnonymously(auth)).user.uid;
 
   $("create").disabled = false;
