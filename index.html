@@ -2,6 +2,31 @@
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TuneTogether</title>
 <style>body{background:#101018;color:white;font:16px system-ui;max-width:720px;margin:auto;padding:24px}h1{color:#a6f4c5}input,button{font:inherit;padding:12px;border:0;border-radius:12px;margin:5px}input{width:85%;background:#252535;color:white}button{background:#a6f4c5;cursor:pointer}button:disabled{opacity:.5}section{background:#191923;padding:18px;border-radius:20px;margin:15px 0}iframe{max-width:100%}</style>
+<button id="testBackend">Test Backend</button>
+<p id="backendResult"></p>
+
+<script>
+document.getElementById("testBackend").onclick = async function () {
+  const result = document.getElementById("backendResult");
+  result.textContent = "Testing...";
+
+  try {
+    const response = await fetch(
+      "https://tunetogether-backend-htkm.onrender.com/recommend?videoId=ElZfdU54Cp8"
+    );
+
+    const data = await response.json();
+
+    if (response.ok && data.status === "success") {
+      result.textContent = "Backend Connected Successfully!";
+    } else {
+      result.textContent = "Backend Error";
+    }
+  } catch (error) {
+    result.textContent = "Connection Failed: " + error.message;
+  }
+};
+</script>
 <h1>♫ TuneTogether</h1><p>Different places. Same music.</p>
 <section><h2>Search music</h2><form id="searchForm"><input id="query" placeholder="Song or artist name" required><button id="searchBtn">Search</button></form><p id="searchStatus" aria-live="polite"></p><div id="results"></div></section>
 <section><button id="create" disabled>Create Room</button><input id="code" placeholder="Private room code"><button id="join" disabled>Join Room</button><button id="share" disabled>Copy invite link</button><p id="status">Connecting…</p></section>
