@@ -87,6 +87,35 @@ $('play').onclick=run(async()=>{if(state?.videoId)await publish(state.videoId,tr
 $('pause').onclick=run(async()=>{if(state?.videoId)await publish(state.videoId,false,player.getCurrentTime()||0)});
 $('sync').onclick=()=>apply();
 async function search(q){if(!searchKey||searchKey==='xyz')throw Error('Set your existing YouTube Data API key in searchKey.');const p=new URLSearchParams({part:'snippet',type:'video',videoEmbeddable:'true',videoCategoryId:'10',maxResults:'8',q,key:searchKey});const response=await fetch('https://www.googleapis.com/youtube/v3/search?'+p);const data=await response.json();if(!response.ok)throw Error(data.error?.message||'Search failed');return data.items||[]}
+async function radioSearch(videoId) {
+  const response = await fetch(
+    "https://tunetogether-backend-htkm.onrender.com/recommend?videoId=" +
+    encodeURIComponent(videoId),
+    { signal: AbortSignal.timeout(90000) }
+  );
+
+  if (!response.ok) {
+    throw new Error("Song Radio unavailable");
+  }
+
+  const data = await response.json();
+
+  if (data.status !== "success" ||
+      !Array.isArray(data.recommendations)) {
+    throw new Error("Invalid Radio response");
+  }
+
+  return data.recommendations
+    .filter(s => /^[A-Za-z0-9_-]{11}$/.test(s.videoId) && s.title)
+    .map(s => ({
+      id: { videoId: s.videoId },
+      snippet: {
+        title: s.title,
+        channelTitle: s.artist || "",
+        description: ""
+      }
+    }));
+}
 async function advance(){
  if(!host||!room||!state?.playing||advancing||player.getVideoData()?.video_id!==state.videoId)return;
  advancing=true;const activeRoom=room,old=state,info=player.getVideoData(),duration=player.getDuration()||0;
@@ -149,10 +178,23 @@ const eligible = x =>
   !playedSongs.has(songName(x.snippet.title)) &&
   !blocked.includes(normalize(x.snippet.channelTitle));
 
-let items = await search(query);
-let candidates = items.filter(eligible);
+let radioCandidates = [];
 
-if (candidates.length < 3) {
+try {
+  radioCandidates = (await radioSearch(old.videoId))
+    .filter(x =>
+      !seen.has(x.id.videoId) &&
+      !playedSongs.has(songName(x.snippet.title))
+    );
+} catch (e) {
+  console.warn("Song Radio failed:", e);
+}
+
+let candidates = radioCandidates.length
+  ? [...radioCandidates]
+  : (await search(query)).filter(eligible);
+
+if (!radioCandidates.length && candidates.length < 3) {
 const extra = await search(
   `${language || 'Hindi'} ${mood || 'romantic'} hit songs official audio`
 );
@@ -189,7 +231,9 @@ else if (mood && candidateMood)
   return points;
 }
 
-candidates.sort((a, b) => score(b) - score(a));
+if (!radioCandidates.length) {
+  candidates.sort((a, b) => score(b) - score(a));
+}
 
 const next = candidates[0];
 
