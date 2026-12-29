@@ -1,0 +1,150 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TuneTogether - Audius Test</title>
+<style>
+body {
+  background: #101018;
+  color: white;
+  font: 16px system-ui;
+  max-width: 720px;
+  margin: auto;
+  padding: 24px;
+}
+h1 { color: #a6f4c5; }
+input, button {
+  padding: 12px;
+  border: 0;
+  border-radius: 12px;
+  margin: 5px;
+  font: inherit;
+}
+input {
+  background: #252535;
+  color: white;
+  width: 65%;
+}
+button {
+  background: #a6f4c5;
+  cursor: pointer;
+}
+.track {
+  background: #252535;
+  color: white;
+  width: 95%;
+  text-align: left;
+}
+audio { width: 100%; }
+</style>
+</head>
+<body>
+
+<h1>♫ TuneTogether</h1>
+<h2>Audius Music Test</h2>
+
+<input id="query" placeholder="Search song or artist">
+<button id="search">Search</button>
+
+<p id="status">Ready</p>
+<h3 id="nowPlaying">No song selected</h3>
+
+<audio id="player" controls preload="metadata"></audio>
+
+<div id="results"></div>
+
+<script>
+const API = "https://api.audius.co/v1";
+const player = document.getElementById("player");
+const status = document.getElementById("status");
+const results = document.getElementById("results");
+
+async function searchMusic() {
+  const query = document.getElementById("query").value.trim();
+  if (!query) return;
+
+  status.textContent = "Searching...";
+  results.replaceChildren();
+
+  try {
+    const params = new URLSearchParams({
+      query: query,
+      app_name: "TuneTogether"
+    });
+
+    const response = await fetch(
+      API + "/tracks/search?" + params
+    );
+
+    if (!response.ok) {
+      throw new Error("API error: " + response.status);
+    }
+
+    const json = await response.json();
+
+    const tracks = (json.data || []).filter(
+      track => track.is_streamable === true
+    );
+
+    status.textContent = tracks.length + " tracks found";
+
+    for (const track of tracks) {
+      const button = document.createElement("button");
+
+      button.className = "track";
+      button.textContent =
+        track.title + " — " + (track.user?.name || "Artist");
+
+      button.onclick = async () => {
+        player.src =
+          API + "/tracks/" +
+          encodeURIComponent(track.id) +
+          "/stream?app_name=TuneTogether";
+
+        document.getElementById("nowPlaying").textContent =
+          track.title;
+
+        try {
+          await player.play();
+
+          if ("mediaSession" in navigator) {
+            navigator.mediaSession.metadata =
+              new MediaMetadata({
+                title: track.title,
+                artist: track.user?.name || "Audius",
+                album: "TuneTogether"
+              });
+          }
+
+          status.textContent = "Playing";
+
+        } catch (error) {
+          status.textContent = error.message;
+        }
+      };
+
+      results.appendChild(button);
+    }
+
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+
+document.getElementById("search").onclick = searchMusic;
+
+document.getElementById("query").addEventListener(
+  "keydown", event => {
+    if (event.key === "Enter") searchMusic();
+  }
+);
+
+player.addEventListener("error", () => {
+  status.textContent = "Audio stream unavailable";
+});
+</script>
+
+</body>
+</html>
