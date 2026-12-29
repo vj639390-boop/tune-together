@@ -28,9 +28,23 @@ document.getElementById("testBackend").onclick = async function () {
 };
 </script>
 <h1>♫ TuneTogether</h1><p>Different places. Same music.</p>
+  <section>
+  <h2>Music Mode</h2>
+  <button id="youtubeMode">▶ YouTube Mode</button>
+  <button id="audioMode">🎧 Audio Mode</button>
+</section>
 <section><h2>Search music</h2><form id="searchForm"><input id="query" placeholder="Song or artist name" required><button id="searchBtn">Search</button></form><p id="searchStatus" aria-live="polite"></p><div id="results"></div></section>
+
 <section><button id="create" disabled>Create Room</button><input id="code" placeholder="Private room code"><button id="join" disabled>Join Room</button><button id="share" disabled>Copy invite link</button><p id="status">Connecting…</p></section>
-<section><input id="song" placeholder="YouTube link or video ID"><button id="load" disabled>Load song</button><button id="play" disabled>Play together</button><button id="pause" disabled>Pause together</button><button id="sync" disabled>Sync / enable playback</button><p id="autoStatus" aria-live="polite">Autoplay: room host selects the next song.</p><div id="player"></div><p>YouTube ads and browser autoplay restrictions may affect sync. Keep the host page open.</p></section>
+
+<section><input id="song" placeholder="YouTube link or video ID"><button id="load" disabled>Load song</button><button id="play" disabled>Play together</button><button id="pause" disabled>Pause together</button><button id="sync" disabled>Sync / enable playback</button><p id="autoStatus" aria-live="polite">Autoplay: room host selects the next song.</p>
+
+<div id="player"></div>
+
+<audio id="audioPlayer" preload="metadata" style="width:100%;display:none;"></audio>
+
+<p>YouTube ads and browser autoplay restrictions may affect sync. Keep the host page open.</p></section>
+
 <script src="https://www.youtube.com/iframe_api"></script><script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth,signInAnonymously} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
@@ -44,13 +58,112 @@ const searchStatus=s=>$('searchStatus').textContent=s;
 const autoStatus=s=>$('autoStatus').textContent=s;
 const run=f=>async()=>{try{await f()}catch(e){status(e.message)}};
 onValue(ref(db,'.info/serverTimeOffset'),s=>offset=s.val()||0);
-function controls(){for(const id of ['load','play','pause','sync'])$(id).disabled=!(room&&ready);$('share').disabled=!room}
-function apply(){if(!ready||!state||!state.videoId)return;const t=Math.max(0,state.position+(state.playing?Math.max(0,Date.now()+offset-state.updatedAt)/1000:0));if(player.getVideoData()?.video_id!==state.videoId){if(state.playing)player.loadVideoById(state.videoId,t);else player.cueVideoById(state.videoId,t)}else{if(Math.abs(player.getCurrentTime()-t)>2)player.seekTo(t,true);if(state.playing)player.playVideo();else player.pauseVideo()}}
+function controls(){
+ const a=state?.provider==='audius';
+ for(const id of ['play','pause','sync']) $(id).disabled=!(room&&(a||ready));
+ $('load').disabled=!(room&&ready&&!a);
+ $('song').hidden=a; $('load').hidden=a;
+ $('share').disabled=!room;
+ $('youtubeMode').disabled=!(room&&host);
+ $('audioMode').disabled=!(room&&host);
+ $('youtubeMode').setAttribute('aria-pressed',String(!a));
+ $('audioMode').setAttribute('aria-pressed',String(a));
+}
+function apply(){
+  controls();
+  const audio = $('audioPlayer');
+  const isAudio = state?.provider === 'audius';
+
+  $('player').style.display = isAudio ? 'none' : 'block';
+  audio.style.display = isAudio ? 'block' : 'none';
+
+  if(!state || !state.videoId){
+    audio.pause();
+    if(ready) player.pauseVideo();
+    return;
+  }
+
+  const t = Math.max(0, state.position +
+    (state.playing
+      ? Math.max(0, Date.now()+offset-state.updatedAt)/1000
+      : 0));
+
+  if(isAudio){
+    if(ready) player.pauseVideo();
+
+    const url = 'https://api.audius.co/v1/tracks/' +
+      encodeURIComponent(state.videoId) +
+      '/stream?app_name=TuneTogether';
+
+    const syncAudio = () => {
+      if(audio.readyState >= 1 &&
+         Math.abs(audio.currentTime-t)>2){
+        audio.currentTime = t;
+      }
+    };
+
+    if(audio.src !== url){
+      audio.src = url;
+      audio.onloadedmetadata = () => apply();
+    }
+
+    syncAudio();
+
+    if(state.playing){
+      audio.play().catch(() =>
+        status('Click Sync to enable audio playback.')
+      );
+    }else{
+      audio.pause();
+    }
+
+    return;
+  }
+
+  audio.pause();
+
+  if(!ready) return;
+
+  if(player.getVideoData()?.video_id !== state.videoId){
+    if(state.playing){
+      player.loadVideoById(state.videoId,t);
+    }else{
+      player.cueVideoById(state.videoId,t);
+    }
+  }else{
+    if(Math.abs(player.getCurrentTime()-t)>2){
+      player.seekTo(t,true);
+    }
+
+    if(state.playing){
+      player.playVideo();
+    }else{
+      player.pauseVideo();
+    }
+  }
+}
 function initPlayer(){player=new YT.Player('player',{width:'100%',height:360,playerVars:{playsinline:1},events:{onReady:()=>{ready=true;controls();apply()},onStateChange:e=>{if(e.data===YT.PlayerState.ENDED)advance()}}})}
 if(window.YT?.Player)initPlayer();else window.onYouTubeIframeAPIReady=initPlayer;
-function enter(id,isHost=false){if(unsub)unsub();room=id;host=isHost;state=null;$('code').value=id;controls();status('Room connected. Share your private invite.');autoStatus(host?'Autoplay enabled on this host.':'Autoplay controlled by room host.');unsub=onValue(ref(db,'rooms/'+id+'/playback'),s=>{state=s.val();apply()},e=>status(e.message))}
+function enter(id,isHost=false){if(unsub)unsub();room=id;host=isHost;state=null;$('code').value=id;apply();status('Room connected. Share your private invite.');autoStatus(host?'Autoplay enabled on this host.':'Autoplay controlled by room host.');unsub=onValue(ref(db,'rooms/'+id+'/playback'),s=>{const oldMode=state?.provider??'youtube';state=s.val();if(oldMode!==(state?.provider??'youtube'))$('results').replaceChildren();apply()},e=>status(e.message))}
 $('create').onclick=run(async()=>{const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');await set(ref(db,'rooms/'+id+'/host'),uid);enter(id,true)});
-$('join').onclick=run(async()=>{const id=$('code').value.trim().toLowerCase();if(!/^[a-f0-9]{32}$/.test(id))throw Error('Invalid room code');try{await get(ref(db,'rooms/'+id))}catch{await set(ref(db,'rooms/'+id+'/guest'),uid)}let isHost=false;try{isHost=(await get(ref(db,'rooms/'+id+'/host'))).val()===uid}catch{}enter(id,isHost)});
+$('join').onclick=run(async()=>{
+  const id=$('code').value.trim().toLowerCase();
+  if(!/^[a-f0-9]{32}$/.test(id))
+    throw Error('Invalid room code');
+
+  try{
+    await get(ref(db,'rooms/'+id))
+  }catch{
+    await set(ref(db,'rooms/'+id+'/members/'+uid),true)
+  }
+
+  let isHost=false;
+  try{
+    isHost=(await get(ref(db,'rooms/'+id+'/host'))).val()===uid
+  }catch{}
+
+  enter(id,isHost)
+});
 $('share').onclick=run(async()=>{const u=new URL(location.href);u.hash=room;await navigator.clipboard.writeText(u.href);status('Private invite copied.')});
 function historyFor(id){return [...new Set([...(Array.isArray(state?.history)?state.history:[]),state?.videoId,id].filter(Boolean))].slice(-50)}
 async function publish(videoId,playing,position,meta={}){
@@ -72,6 +185,7 @@ async function publish(videoId,playing,position,meta={}){
   ].filter(Boolean))].slice(-50);
 
   await set(ref(db,'rooms/'+room+'/playback'),{
+    provider:meta.provider??state?.provider??'youtube',
     videoId,
     playing,
     position,
@@ -82,9 +196,9 @@ async function publish(videoId,playing,position,meta={}){
     songHistory
   });
 }
-$('load').onclick=run(async()=>{let id=$('song').value.trim();try{const u=new URL(id);id=u.hostname==='youtu.be'?u.pathname.slice(1):u.searchParams.get('v')||u.pathname.split('/').pop()}catch{}if(!/^[\\w-]{11}$/.test(id))throw Error('Invalid YouTube link');await publish(id,true,0)});
-$('play').onclick=run(async()=>{if(state?.videoId)await publish(state.videoId,true,player.getCurrentTime()||0)});
-$('pause').onclick=run(async()=>{if(state?.videoId)await publish(state.videoId,false,player.getCurrentTime()||0)});
+$('load').onclick=run(async()=>{let id=$('song').value.trim();try{const u=new URL(id);id=u.hostname==='youtu.be'?u.pathname.slice(1):u.searchParams.get('v')||u.pathname.split('/').pop()}catch{}if(!/^[A-Za-z0-9_-]{11}$/.test(id))throw Error('Invalid YouTube link');await publish(id,true,0)});
+$('play').onclick=run(async()=>{if(state?.videoId)await publish(state.videoId,true,currentPosition())});
+$('pause').onclick=run(async()=>{if(state?.videoId)await publish(state.videoId,false,currentPosition())});
 $('sync').onclick=()=>apply();
 async function search(q){if(!searchKey||searchKey==='xyz')throw Error('Set your existing YouTube Data API key in searchKey.');const p=new URLSearchParams({part:'snippet',type:'video',videoEmbeddable:'true',videoCategoryId:'10',maxResults:'8',q,key:searchKey});const response=await fetch('https://www.googleapis.com/youtube/v3/search?'+p);const data=await response.json();if(!response.ok)throw Error(data.error?.message||'Search failed');return data.items||[]}
 async function radioSearch(videoId) {
@@ -156,7 +270,7 @@ async function radioSearch(videoId) {
     }));
 }
 async function advance(){
- if(!host||!room||!state?.playing||advancing||player.getVideoData()?.video_id!==state.videoId)return;
+ if(state?.provider==='audius'||!host||!room||!state?.playing||advancing||player.getVideoData()?.video_id!==state.videoId)return;
  advancing=true;const activeRoom=room,old=state,info=player.getVideoData(),duration=player.getDuration()||0;
  const playback=ref(db,'rooms/'+activeRoom+'/playback');
  const unchanged=current=>current&&current.videoId===old.videoId&&current.updatedAt===old.updatedAt&&current.playing;
@@ -348,7 +462,51 @@ const next = candidates[0];
   if(room===activeRoom){autoStatus('Autoplay stopped: '+e.message);try{await runTransaction(playback,current=>unchanged(current)?{...current,playing:false,position:duration,updatedAt:serverTimestamp()}:undefined)}catch{}}
  }finally{advancing=false}
 }
-$('searchForm').onsubmit=async e=>{e.preventDefault();const q=$('query').value.trim();if(!q)return;$('searchBtn').disabled=true;searchStatus('Searching…');$('results').replaceChildren();try{const items=await search(q);for(const item of items){const b=document.createElement('button');b.style.cssText='display:flex;align-items:center;gap:12px;width:95%;text-align:left;background:#252535;color:white';const img=document.createElement('img');img.src=item.snippet.thumbnails.default.url;img.width=90;img.alt='';const title=document.createElement('span');title.textContent=item.snippet.title+' — '+item.snippet.channelTitle;b.append(img,title);b.onclick=async()=>{if(!room||!ready){searchStatus('Create or join a room first.');return}try{await publish(item.id.videoId,true,0,{title:item.snippet.title,artist:item.snippet.channelTitle});searchStatus('Playing selected song in your room.')}catch(e){searchStatus(e.message)}};$('results').append(b)}searchStatus(items.length?'Select a song to play together.':'No results found.')}catch(e){searchStatus(e.message)}finally{$('searchBtn').disabled=false}};
+function currentPosition(){
+ return state?.provider==='audius' ? $('audioPlayer').currentTime||0 : player?.getCurrentTime?.()||0;
+}
+async function switchMode(provider){
+ if(!room||!host) throw Error('Only the room host can switch modes.');
+ if((state?.provider??'youtube')===provider) return;
+ await publish('',false,0,{provider,title:'',artist:''});
+ $('results').replaceChildren();
+}
+$('youtubeMode').onclick=run(()=>switchMode('youtube'));
+$('audioMode').onclick=run(()=>switchMode('audius'));
+$('audioPlayer').onended=run(async()=>{
+ if(host&&room&&state?.provider==='audius'&&state.playing)
+ await publish(state.videoId,false,currentPosition());
+});
+$('audioPlayer').onerror=()=>{if(state?.provider==='audius')status('Audio unavailable. Try another track.');};
+async function audiusSearch(q){
+ const p=new URLSearchParams({query:q,app_name:'TuneTogether'});
+ const r=await fetch('https://api.audius.co/v1/tracks/search?'+p);
+ if(!r.ok) throw Error('Audius search failed');
+ const d=await r.json();
+ return (d.data||[]).filter(x=>x.is_streamable===true&&!x.is_unlisted).slice(0,20).map(x=>({id:x.id,title:x.title,artist:x.user?.name||''}));
+}
+$('searchForm').onsubmit=async e=>{
+ e.preventDefault();
+ const q=$('query').value.trim();if(!q)return;
+ const provider=state?.provider??'youtube', activeRoom=room;
+ $('searchBtn').disabled=true;searchStatus('Searching…');$('results').replaceChildren();
+ try{
+ const items=provider==='audius'?await audiusSearch(q):(await search(q)).map(x=>({id:x.id.videoId,title:x.snippet.title,artist:x.snippet.channelTitle}));
+ if(room!==activeRoom||(state?.provider??'youtube')!==provider)return;
+ for(const item of items){
+ const b=document.createElement('button');
+ b.style.cssText='display:block;width:95%;text-align:left;background:#252535;color:white';
+ b.textContent=item.title+' — '+item.artist;
+ b.onclick=async()=>{
+ if(!room||room!==activeRoom||(state?.provider??'youtube')!==provider){searchStatus('Room or mode changed. Search again.');return;}
+ try{await publish(item.id,true,0,{provider,title:item.title,artist:item.artist});searchStatus('Selected song shared with room.');}catch(e){searchStatus(e.message);}
+ };
+ $('results').append(b);
+ }
+ searchStatus(items.length?'Select a song to play together.':'No results found.');
+ }catch(e){searchStatus(e.message);}finally{$('searchBtn').disabled=false;}
+};
+controls();
 $('code').value=location.hash.slice(1);
 try{uid=(await signInAnonymously(auth)).user.uid;$('create').disabled=$('join').disabled=false;status('Create a room or join a private invite.')}catch(e){status('Connection failed: '+e.message)}
 </script></html>
